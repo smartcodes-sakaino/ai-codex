@@ -25,7 +25,17 @@ async function resolveProblemMeta(problemId: string): Promise<ProblemMeta> {
   ]);
   const videoBlockIds = blocks.filter((b) => b.type === "video").map((b) => b.id);
   const hasLecture = blocks.some((b) => b.type === "lesson" || b.type === "video");
-  const gate: Gate = selfReviewLink ? "self_review" : videoBlockIds.length > 0 ? "video" : "submission";
+  // A video page with a quiz needs both: watching alone would let learners
+  // skip the quiz. A quiz page without a video falls through to the plain
+  // submission gate, since the quiz is graded through the submission endpoint.
+  const hasQuiz = blocks.some((b) => b.type === "quiz");
+  const gate: Gate = selfReviewLink
+    ? "self_review"
+    : videoBlockIds.length > 0
+      ? hasQuiz
+        ? "video_quiz"
+        : "video"
+      : "submission";
   return { gate, hasLecture, videoBlockIds };
 }
 
@@ -37,7 +47,7 @@ async function getPassedAt(userId: string, courseId: string, problemId: string, 
     const attempts = await lmsStorage.getSelfReviewSubmissionsFor(userId, problemId);
     return attempts.find((a) => a.verdict === "pass")?.submittedAt ?? null;
   }
-  if (meta.gate === "video") {
+  if (meta.gate === "video" || meta.gate === "video_quiz") {
     if (meta.videoBlockIds.length === 0) return null;
     let latest: Date | null = null;
     for (const blockId of meta.videoBlockIds) {
@@ -45,7 +55,12 @@ async function getPassedAt(userId: string, courseId: string, problemId: string, 
       if (!progress?.completed) return null;
       if (!latest || progress.updatedAt > latest) latest = progress.updatedAt;
     }
-    return latest;
+    if (meta.gate === "video") return latest;
+    // video_quiz: cleared when the later of the two (video, quiz pass) happened.
+    const attempts = await lmsStorage.getSubmissionsFor(userId, courseId, problemId);
+    const quizPassedAt = attempts.find((a) => a.verdict === "pass")?.submittedAt ?? null;
+    if (!quizPassedAt || !latest) return null;
+    return quizPassedAt > latest ? quizPassedAt : latest;
   }
   const attempts = await lmsStorage.getSubmissionsFor(userId, courseId, problemId);
   return attempts.find((a) => a.verdict === "pass")?.submittedAt ?? null;
@@ -54,7 +69,7 @@ async function getPassedAt(userId: string, courseId: string, problemId: string, 
 // True once any gating video has been watched partway but not finished — a
 // lightweight "視聴中" cue on the roadmap, distinct from "not started yet".
 async function isVideoStarted(userId: string, meta: ProblemMeta): Promise<boolean> {
-  if (meta.gate !== "video") return false;
+  if (meta.gate !== "video" && meta.gate !== "video_quiz") return false;
   for (const blockId of meta.videoBlockIds) {
     const progress = await lmsStorage.getVideoProgress(userId, blockId);
     if (progress && progress.positionSeconds > 0 && !progress.completed) return true;
@@ -130,7 +145,16 @@ export async function getRoadmap(userId: string, courseId: string): Promise<Road
 
   const metas = await Promise.all(flat.map((item) => resolveProblemMeta(item.problemId)));
   const passedAts = await Promise.all(
-    flat.map((item, i) => getPassedAt(userId, courseId, item.problemId, metas[i]))
+    flat.map(async (item, i) => {
+      const at = await getPassedAt(userId, courseId, item.problemId, metas[i]);
+      // When a quiz is added to a video page that learners already cleared
+      // (e.g. moving an old Markdown quiz into a quiz block), keep them
+      // cleared instead of sending them back to a page mid-course.
+      if (!at && metas[i].gate === "video_quiz") {
+        return completionByProblem.get(item.problemId)?.completedAt ?? null;
+      }
+      return at;
+    })
   );
 
   let currentIndex = passedAts.findIndex((at) => !at);

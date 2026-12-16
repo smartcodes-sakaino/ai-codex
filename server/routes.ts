@@ -2,7 +2,8 @@ import type { Express, Request, Response } from "express";
 import { Modality } from "@google/genai";
 import { createGeminiClient, GEMINI_TEXT_MODEL } from "./geminiClient";
 import { storage } from "./storage";
-import { insertChapterSchema, insertProblemSchema, insertBlockSchema, insertPromptSchema, submitSelfReviewSchema } from "@shared/schema";
+import { insertChapterSchema, insertProblemSchema, insertBlockSchema, insertPromptSchema, submitSelfReviewSchema, type QuizBlockContent } from "@shared/schema";
+import { stripQuizAnswers } from "@shared/quiz";
 import { registerObjectStorageRoutes, ObjectStorageService } from "./replit_integrations/object_storage";
 import { registerLmsRoutes } from "./lms/routes";
 import { registerArticleRoutes } from "./lms/articles";
@@ -226,7 +227,12 @@ export async function registerRoutes(app: Express): Promise<void> {
       // Learners only need the blocks their page renders; "code" (模範解答) and
       // "text" (解説) stay admin-only so they can't be read via the API.
       if (req.user?.role !== "admin") {
-        return res.json({ ...problem, blocks: problem.blocks.filter((b) => b.type !== "code" && b.type !== "text") });
+        // Quiz blocks are needed to render the questions, but their answers and
+        // explanations are graded/shown by the server only after a full pass.
+        const blocks = problem.blocks
+          .filter((b) => b.type !== "code" && b.type !== "text")
+          .map((b) => (b.type === "quiz" ? { ...b, content: stripQuizAnswers(b.content as QuizBlockContent) } : b));
+        return res.json({ ...problem, blocks });
       }
       res.json(problem);
     } catch (error) {

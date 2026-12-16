@@ -25,6 +25,7 @@ import { TextBlock } from "@/components/blocks/text-block";
 import { VideoBlock } from "@/components/blocks/video-block";
 import { LessonBlock } from "@/components/blocks/lesson-block";
 import { FileBlock } from "@/components/blocks/file-block";
+import { QuizBlock, newQuizQuestion } from "@/components/blocks/quiz-block";
 import { AIReviewDialog } from "@/components/ai-review-dialog";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -105,7 +106,7 @@ export default function ProblemPage() {
     mutationFn: reorderBlocks,
   });
 
-  const handleAddBlock = (type: "problem" | "code" | "text" | "video" | "lesson" | "file") => {
+  const handleAddBlock = (type: "problem" | "code" | "text" | "video" | "lesson" | "file" | "quiz") => {
     if (!id) return;
 
     let content: AnyBlockContent;
@@ -119,6 +120,8 @@ export default function ProblemPage() {
       content = { title: "", markdown: "" };
     } else if (type === "file") {
       content = { title: "", fileObjectPath: "", fileName: "" };
+    } else if (type === "quiz") {
+      content = { questions: [newQuizQuestion()] };
     } else {
       content = { text: "" };
     }
@@ -380,6 +383,10 @@ export default function ProblemPage() {
                   <span className="text-orange-500 mr-2">■</span>
                   問題ブロック
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleAddBlock("quiz")} data-testid="menu-add-quiz-block">
+                  <span className="text-rose-500 mr-2">■</span>
+                  選択式クイズブロック
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleAddBlock("code")} data-testid="menu-add-code-block">
                   <span className="text-gray-500 mr-2">■</span>
                   お手本コードブロック
@@ -489,6 +496,21 @@ export default function ProblemPage() {
               if (block.type === "lesson") {
                 return (
                   <LessonBlock
+                    key={block.id}
+                    block={block}
+                    editMode={editMode}
+                    onUpdate={(content) => handleUpdateBlock(block.id, content)}
+                    onDelete={() => setDeleteBlockId(block.id)}
+                    onMoveUp={() => handleMoveBlock(block.id, "up")}
+                    onMoveDown={() => handleMoveBlock(block.id, "down")}
+                    isFirst={index === 0}
+                    isLast={index === blocks.length - 1}
+                  />
+                );
+              }
+              if (block.type === "quiz") {
+                return (
+                  <QuizBlock
                     key={block.id}
                     block={block}
                     editMode={editMode}

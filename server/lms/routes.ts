@@ -19,6 +19,7 @@ import { runLmsCheck, runAiQuestion, AiUnavailableError, type LmsCheckResult } f
 import { objectStorageService } from "./certificate";
 import { extractSelfManualSheet } from "./selfManual";
 import { selfManualVariant } from "@shared/selfManual";
+import { quizQuestionsOf, gradeQuiz, choiceLabel } from "@shared/quiz";
 import { exportCourseProgress } from "./export";
 import { storage } from "../storage";
 import { getStagnation, countStagnantLearners, runStagnationCheck } from "./stagnation";
@@ -456,8 +457,15 @@ export function registerLmsRoutes(app: Express): void {
         .map((b) => (b.content as any).expectedAnswer as string | undefined)
         .find((a) => a && a.trim().length > 0);
 
+      // A quiz block (選択式クイズ) is graded by comparing the chosen choices
+      // with the stored answers — no AI call, so the same answers always get
+      // the same result. It takes priority over the other grading modes.
+      const quizQuestions = quizQuestionsOf(problemWithBlocks?.blocks ?? []);
+
       let result: LmsCheckResult;
-      if (expectedAnswer) {
+      if (quizQuestions.length > 0) {
+        result = gradeQuiz(quizQuestions, parsed.data.code);
+      } else if (expectedAnswer) {
         // The submission input prefixes each block with a "// ===== <lang> ====="
         // header line (combineEntries), so strip those before comparing —
         // otherwise even a correct answer never matches.
@@ -537,6 +545,11 @@ export function registerLmsRoutes(app: Express): void {
           .map((b) => (b.type === "video" ? (b.content as any).description : (b.content as any).text))
           .filter(Boolean)
           .join("\n\n") || "";
+      // Quiz questions go in without their answers, so the question corner
+      // can talk about them but can't hand out the correct choice.
+      const quizText = quizQuestionsOf(problemWithBlocks?.blocks ?? [])
+        .map((q, i) => [`Q${i + 1}. ${q.text}`, ...q.choices.map((c, j) => `${choiceLabel(j)}. ${c}`)].join("\n"))
+        .join("\n\n");
       const modelCode =
         problemWithBlocks?.blocks
           .filter((b) => b.type === "code")
@@ -555,7 +568,8 @@ export function registerLmsRoutes(app: Express): void {
 
       let answer: string;
       try {
-        answer = await runAiQuestion(`${problem.title}\n${problemText}`, modelCode, explanation, parsed.data.question);
+        const fullProblemText = [problemText, quizText].filter(Boolean).join("\n\n");
+        answer = await runAiQuestion(`${problem.title}\n${fullProblemText}`, modelCode, explanation, parsed.data.question);
       } catch (error) {
         if (error instanceof AiUnavailableError) {
           return res.status(502).json({ error: error.message });

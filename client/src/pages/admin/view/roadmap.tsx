@@ -51,7 +51,13 @@ export default function AdminViewRoadmapPage() {
                     {item.problemTitle}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {item.gate === "self_review" ? "セルフレビュー制" : item.gate === "video" ? "動画視聴制" : "提出制"}
+                    {item.gate === "self_review"
+                      ? "セルフレビュー制"
+                      : item.gate === "video"
+                        ? "動画視聴制"
+                        : item.gate === "video_quiz"
+                          ? "動画＋クイズ制"
+                          : "提出制"}
                   </span>
                 </div>
               </Link>

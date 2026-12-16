@@ -437,7 +437,7 @@ export const askAiQuestionSchema = z.object({
 });
 
 // Block types
-export const blockTypeSchema = z.enum(["problem", "code", "text", "video", "lesson", "file"]);
+export const blockTypeSchema = z.enum(["problem", "code", "text", "video", "lesson", "file", "quiz"]);
 export type BlockType = z.infer<typeof blockTypeSchema>;
 
 // Problem block content
@@ -482,6 +482,19 @@ export const fileBlockContentSchema = z.object({
   fileName: z.string(),
 });
 
+// Quiz block content (選択式クイズ: graded by the server by comparing choices,
+// with no AI call). The answer index and explanation are stripped before the
+// block is sent to learners, so they must never be copied into other fields.
+export const quizQuestionSchema = z.object({
+  text: z.string(),
+  choices: z.array(z.string()),
+  answer: z.number().int().min(0),
+  explanation: z.string(),
+});
+export const quizBlockContentSchema = z.object({
+  questions: z.array(quizQuestionSchema),
+});
+
 // Union of all block content types
 export const blockContentSchema = z.union([
   problemBlockContentSchema,
@@ -490,6 +503,7 @@ export const blockContentSchema = z.union([
   videoBlockContentSchema,
   lessonBlockContentSchema,
   fileBlockContentSchema,
+  quizBlockContentSchema,
 ]);
 
 // ============================================
@@ -517,13 +531,16 @@ export type TextBlockContent = z.infer<typeof textBlockContentSchema>;
 export type VideoBlockContent = z.infer<typeof videoBlockContentSchema>;
 export type LessonBlockContent = z.infer<typeof lessonBlockContentSchema>;
 export type FileBlockContent = z.infer<typeof fileBlockContentSchema>;
+export type QuizQuestion = z.infer<typeof quizQuestionSchema>;
+export type QuizBlockContent = z.infer<typeof quizBlockContentSchema>;
 export type AnyBlockContent =
   | ProblemBlockContent
   | CodeBlockContent
   | TextBlockContent
   | VideoBlockContent
   | LessonBlockContent
-  | FileBlockContent;
+  | FileBlockContent
+  | QuizBlockContent;
 
 // API response types
 export interface ChapterWithCount extends Chapter {
@@ -600,7 +617,9 @@ export type ProblemStatus = "done" | "current" | "locked";
 // What actually needs to happen to unlock the next item: passing a self-review
 // (if one is configured), watching an e-learning video to the end (if there's no
 // self-review), or otherwise the original AI-graded code submission.
-export type RoadmapGate = "self_review" | "video" | "submission";
+// "video_quiz": a video page that also has a quiz block — both the video
+// watch-through and a fully correct quiz submission are needed.
+export type RoadmapGate = "self_review" | "video" | "video_quiz" | "submission";
 
 export interface RoadmapItem {
   chapterId: string;

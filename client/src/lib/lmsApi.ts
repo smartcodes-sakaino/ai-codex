@@ -42,7 +42,7 @@ export interface LmsCourseWithProgress extends LmsCourse {
 }
 
 export type ProblemStatus = "done" | "current" | "locked";
-export type RoadmapGate = "self_review" | "video" | "submission";
+export type RoadmapGate = "self_review" | "video" | "video_quiz" | "submission";
 
 export interface RoadmapItem {
   chapterId: string;

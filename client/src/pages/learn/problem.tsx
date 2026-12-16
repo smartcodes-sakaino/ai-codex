@@ -21,6 +21,7 @@ import {
   type Submission,
 } from "@/lib/lmsApi";
 import { selfManualVariant } from "@shared/selfManual";
+import { quizQuestionsOf, formatQuizAnswers, parseQuizAnswers, choiceLabel } from "@shared/quiz";
 import { renderSelfManualSheet } from "@/lib/selfManualSheet";
 import { VideoPlayer } from "@/components/video-player";
 import { CodeSubmissionInput } from "@/components/code-submission-input";
@@ -128,6 +129,29 @@ export default function LearnerProblemPage() {
     selfManualVariant(problemId) !== undefined &&
     (lastResult?.verdict === "pass" || submissions.some((s) => s.verdict === "pass"));
 
+  // A quiz page shows radio buttons instead of the code input. The questions
+  // come without answers (the API strips them); grading happens on the server.
+  const quizQuestions = quizQuestionsOf(problem?.blocks ?? []);
+  const isQuiz = quizQuestions.length > 0;
+  const [quizSelections, setQuizSelections] = useState<(number | null)[]>([]);
+  useEffect(() => {
+    if (!isQuiz || isSubmissionsLoading) return;
+    const restored = lastSubmittedCode
+      ? parseQuizAnswers(lastSubmittedCode, quizQuestions.length)
+      : quizQuestions.map(() => null);
+    setQuizSelections(restored);
+    setCode(formatQuizAnswers(restored));
+    // Re-seed only when the page or its loaded submissions change, not on every
+    // render (quizQuestions is a new array each time).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [problemId, isQuiz, isSubmissionsLoading, quizQuestions.length]);
+  const selectQuizChoice = (qIndex: number, cIndex: number) => {
+    const next = quizQuestions.map((_, i) => (i === qIndex ? cIndex : quizSelections[i] ?? null));
+    setQuizSelections(next);
+    setCode(formatQuizAnswers(next));
+  };
+  const allQuizAnswered = isQuiz && quizQuestions.every((_, i) => quizSelections[i] !== null && quizSelections[i] !== undefined);
+
   const lessonBlocks = problem?.blocks.filter((b) => b.type === "lesson") ?? [];
   const fileBlocks = problem?.blocks.filter((b) => b.type === "file") ?? [];
   const videoBlocks = problem?.blocks.filter((b) => b.type === "video") ?? [];
@@ -191,30 +215,80 @@ export default function LearnerProblemPage() {
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{description}</ReactMarkdown>
               </div>
             )}
-            <div className="space-y-2">
-              <Label>回答コード</Label>
-              {/* Keyed by problemId (so navigating "次の問題へ" doesn't reuse the same
-                  instance and carry over its state) and by whether submissions have
-                  loaded yet (so it remounts once with the right initialCode instead of
-                  permanently seeding itself empty from before that fetch resolved). */}
-              <CodeSubmissionInput
-                key={`${problemId}-${isSubmissionsLoading ? "pending" : "ready"}`}
-                onCodeChange={setCode}
-                initialCode={lastSubmittedCode}
-              />
-            </div>
-            {gate && gate !== "submission" && (
+            {/* Wait for the problem before choosing the input, or a quiz page
+                flashes the code input while its blocks are still loading. */}
+            {!problem ? (
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            ) : isQuiz ? (
+              <div className="space-y-5" data-testid="quiz-form">
+                {quizQuestions.map((q, qi) => (
+                  <fieldset key={qi} className="space-y-2">
+                    <legend className="flex gap-2 text-sm font-medium">
+                      <span className="font-bold">Q{qi + 1}.</span>
+                      <span className="prose prose-sm dark:prose-invert max-w-none">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{q.text}</ReactMarkdown>
+                      </span>
+                    </legend>
+                    <div className="space-y-1 pl-2">
+                      {q.choices.map((c, ci) => (
+                        <label
+                          key={ci}
+                          className={
+                            "flex items-start gap-2 rounded-md border px-3 py-2 text-sm cursor-pointer transition-colors " +
+                            (quizSelections[qi] === ci ? "border-[#FF8C42] bg-[#FFF4EC]" : "hover:bg-muted/50")
+                          }
+                        >
+                          <input
+                            type="radio"
+                            name={`quiz-${problemId}-${qi}`}
+                            className="mt-1"
+                            checked={quizSelections[qi] === ci}
+                            onChange={() => selectQuizChoice(qi, ci)}
+                            data-testid={`radio-quiz-${qi}-${ci}`}
+                          />
+                          <span className="font-medium">{choiceLabel(ci)}.</span>
+                          <span className="flex-1">{c}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label>回答コード</Label>
+                {/* Keyed by problemId (so navigating "次の問題へ" doesn't reuse the same
+                    instance and carry over its state) and by whether submissions have
+                    loaded yet (so it remounts once with the right initialCode instead of
+                    permanently seeding itself empty from before that fetch resolved). */}
+                <CodeSubmissionInput
+                  key={`${problemId}-${isSubmissionsLoading ? "pending" : "ready"}`}
+                  onCodeChange={setCode}
+                  initialCode={lastSubmittedCode}
+                />
+              </div>
+            )}
+            {gate === "video_quiz" ? (
               <p className="text-xs text-muted-foreground mt-2">
-                {gate === "self_review"
-                  ? "この問題は下のセルフレビューに合格すると次に進めます。コード提出は任意の練習です。"
-                  : "この問題は動画を最後まで視聴すると次に進めます。コード提出は任意の練習です。"}
+                この問題は、動画を最後まで見て、クイズに全問正解すると次に進めます。
               </p>
+            ) : isQuiz && gate === "submission" ? (
+              <p className="text-xs text-muted-foreground mt-2">この問題は、クイズに全問正解すると次に進めます。</p>
+            ) : (
+              gate &&
+              gate !== "submission" && (
+                <p className="text-xs text-muted-foreground mt-2">
+                  {gate === "self_review"
+                    ? "この問題は下のセルフレビューに合格すると次に進めます。コード提出は任意の練習です。"
+                    : "この問題は動画を最後まで視聴すると次に進めます。コード提出は任意の練習です。"}
+                </p>
+              )
             )}
             <div className="flex items-center gap-3 mt-3">
               <Button
                 className="bg-gradient-to-r from-[#FF8C42] to-[#FFA566] text-white"
                 onClick={() => submitMutation.mutate()}
-                disabled={submitMutation.isPending || !code.trim()}
+                disabled={submitMutation.isPending || (isQuiz ? !allQuizAnswered : !code.trim())}
                 data-testid="button-submit-answer"
               >
                 {submitMutation.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
@@ -229,11 +303,30 @@ export default function LearnerProblemPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">AIレビュー結果</CardTitle>
+            <CardTitle className="text-base">{isQuiz ? "採点結果" : "AIレビュー結果"}</CardTitle>
           </CardHeader>
           <CardContent>
             {!lastResult ? (
-              <p className="text-sm text-muted-foreground">まだ提出がありません。左のフォームからコードを提出してください。</p>
+              <p className="text-sm text-muted-foreground">
+                {isQuiz
+                  ? "まだ提出がありません。左のクイズに答えて提出してください。"
+                  : "まだ提出がありません。左のフォームからコードを提出してください。"}
+              </p>
+            ) : isQuiz ? (
+              <>
+                <div
+                  className={
+                    "rounded-md px-4 py-3 mb-4 font-bold text-sm " +
+                    (lastResult.verdict === "pass" ? "bg-[#E3F5E6] text-[#2F9E44]" : "bg-[#FDECEC] text-[#E03131]")
+                  }
+                  data-testid="text-verdict"
+                >
+                  {lastResult.verdict === "pass" ? "✓ 判定: 合格" : "✕ 判定: 不合格"}
+                </div>
+                <FeedbackSection title="結果" text={lastResult.aiSummary} />
+                <FeedbackSection title="見直すところ" text={lastResult.aiMustFix} />
+                <FeedbackSection title="解説" text={lastResult.aiGood} />
+              </>
             ) : (
               <>
                 <div

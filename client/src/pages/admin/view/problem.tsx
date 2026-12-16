@@ -9,12 +9,14 @@ import { fetchProblemWithBlocks } from "@/lib/api";
 import { fetchAdminViewRoadmap } from "@/lib/lmsApi";
 import { CodeBlock } from "@/components/blocks/code-block";
 import { TextBlock } from "@/components/blocks/text-block";
+import { QuizBlock } from "@/components/blocks/quiz-block";
 import { markdownVideoComponents } from "@/components/markdown-video";
 import type { Block, ProblemBlockContent, VideoBlockContent, LessonBlockContent, FileBlockContent } from "@shared/schema";
 
 const GATE_LABEL: Record<string, string> = {
   self_review: "この問題はセルフレビューに合格すると次に進めます。",
   video: "この問題は動画を最後まで視聴すると次に進めます。",
+  video_quiz: "この問題は動画を最後まで視聴し、クイズに全問正解すると次に進めます。",
   submission: "この問題はコード提出のAI判定に合格すると次に進めます。",
 };
 
@@ -45,6 +47,7 @@ export default function AdminViewProblemPage() {
   const videoBlocks = problem?.blocks.filter((b) => b.type === "video") ?? [];
   const codeBlocks = problem?.blocks.filter((b) => b.type === "code") ?? [];
   const textBlocks = problem?.blocks.filter((b) => b.type === "text") ?? [];
+  const quizBlocks = problem?.blocks.filter((b) => b.type === "quiz") ?? [];
 
   const description =
     problem?.blocks
@@ -94,10 +97,34 @@ export default function AdminViewProblemPage() {
             </div>
           )}
           {gate && (
-            <p className="text-xs text-muted-foreground mt-2">{GATE_LABEL[gate]}（受講者ビューでの条件）</p>
+            <p className="text-xs text-muted-foreground mt-2">
+              {gate === "submission" && quizBlocks.length > 0
+                ? "この問題はクイズに全問正解すると次に進めます。"
+                : GATE_LABEL[gate]}
+              （受講者ビューでの条件）
+            </p>
           )}
         </CardContent>
       </Card>
+
+      {quizBlocks.length > 0 && (
+        <div className="mb-5 space-y-3">
+          <h2 className="text-sm font-bold">クイズ（正解と解説）</h2>
+          {quizBlocks.map((b) => (
+            <QuizBlock
+              key={b.id}
+              block={b}
+              editMode={false}
+              onUpdate={() => {}}
+              onDelete={() => {}}
+              onMoveUp={() => {}}
+              onMoveDown={() => {}}
+              isFirst
+              isLast
+            />
+          ))}
+        </div>
+      )}
 
       {codeBlocks.length > 0 && (
         <div className="mb-5 space-y-3">
@@ -139,7 +166,7 @@ export default function AdminViewProblemPage() {
         </div>
       )}
 
-      {codeBlocks.length === 0 && textBlocks.length === 0 && (
+      {codeBlocks.length === 0 && textBlocks.length === 0 && quizBlocks.length === 0 && (
         <p className="text-sm text-muted-foreground">この問題には模範解答・AI解説が登録されていません。</p>
       )}
     </LearnerLayout>

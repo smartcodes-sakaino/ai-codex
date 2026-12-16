@@ -49,6 +49,13 @@ function renderProgressStatus(item: ProgressDetailItem) {
   if (item.status === "locked") {
     return <Badge variant="secondary">ロック中</Badge>;
   }
+  if (item.gate === "video_quiz") {
+    // The roadmap item doesn't say whether the video was finished, so this
+    // only distinguishes what it can: a failed quiz, watching, or neither yet.
+    if (item.attempts > 0) return <Badge className="bg-[#FDECEC] text-[#E03131] border-transparent">クイズ不合格</Badge>;
+    if (item.videoStarted) return <Badge className="bg-[#FDE6D3] text-[#E8722C] border-transparent">視聴中</Badge>;
+    return <Badge variant="secondary">動画・クイズ待ち</Badge>;
+  }
   if (item.gate === "video") {
     return item.videoStarted ? (
       <Badge className="bg-[#FDE6D3] text-[#E8722C] border-transparent">視聴中</Badge>
